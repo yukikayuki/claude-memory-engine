@@ -1,10 +1,11 @@
 """ハイブリッド検索: FTS5 + ベクトル → RRF 統合 + 時間減衰"""
 
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 
-from claude_memory_engine.config import PINNED_IMPORTANCE, PROJECT_BOOST
+import claude_memory_engine.config as _config
 from claude_memory_engine.storage import fts_search, vector_search
 
 
@@ -40,6 +41,19 @@ def _has_embeddings(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def _build_result(rid: int, row: dict, score: float) -> SearchResult:
+    return SearchResult(
+        id=rid,
+        session_id=row["session_id"],
+        project=row["project"] or "",
+        user_text=row["user_text"],
+        assistant_text=row["assistant_text"],
+        timestamp=row["timestamp"],
+        created_at=row["created_at"],
+        score=score,
+    )
+
+
 def search(
     conn: sqlite3.Connection,
     query: str,
@@ -48,6 +62,7 @@ def search(
     use_vector: bool = True,
     exclude_session_id: str | None = None,
     current_project: str | None = None,
+    use_rerank: bool | None = None,
 ) -> list[SearchResult]:
     """
     検索を実行する。
@@ -55,7 +70,11 @@ def search(
     use_vector=True かつ DB にベクトルデータがある場合、ベクトル検索を併用する。
     exclude_session_id を指定すると、そのセッションの結果を除外する。
     current_project を指定すると、同一プロジェクトの結果をブーストする。
+    use_rerank=None で config.RERANK_ENABLED を参照。False で明示的に無効化。
     """
+    if use_rerank is None:
+        use_rerank = _config.RERANK_ENABLED
+
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
 
@@ -83,25 +102,26 @@ def search(
     for rid, rrf in scores.items():
         row = items[rid]
         importance = row.get("importance", 1.0)
-        # ピン留めされた記憶は時間減衰をスキップ
-        decay = 1.0 if importance >= PINNED_IMPORTANCE else _time_decay(row["created_at"], half_life_days)
-        project_boost = PROJECT_BOOST if current_project and row.get("project") == current_project else 1.0
+        decay = 1.0 if importance >= _config.PINNED_IMPORTANCE else _time_decay(row["created_at"], half_life_days)
+        project_boost = _config.PROJECT_BOOST if current_project and row.get("project") == current_project else 1.0
         final.append((rid, rrf * decay * importance * project_boost))
 
     final.sort(key=lambda x: x[1], reverse=True)
 
-    results = []
-    for rid, score in final[:limit]:
-        row = items[rid]
-        results.append(SearchResult(
-            id=rid,
-            session_id=row["session_id"],
-            project=row["project"] or "",
-            user_text=row["user_text"],
-            assistant_text=row["assistant_text"],
-            timestamp=row["timestamp"],
-            created_at=row["created_at"],
-            score=score,
-        ))
+    # リランキング: 上位候補を Cross-Encoder で並び替え（スコアは RRF のものを保持）
+    if use_rerank and len(final) > 1:
+        try:
+            rerank_candidates = final[:_config.RERANK_TOP_N]
+            documents = [f"{items[rid]['user_text']} {items[rid]['assistant_text']}" for rid, _ in rerank_candidates]
 
-    return results
+            from claude_memory_engine.reranker import rerank
+            reranked = rerank(query, documents, top_n=limit)
+            results = []
+            for idx, _ in reranked:
+                rid, rrf_score = rerank_candidates[idx]
+                results.append(_build_result(rid, items[rid], rrf_score))
+            return results
+        except Exception as e:
+            print(f"reranking failed, falling back to RRF: {e}", file=sys.stderr)
+
+    return [_build_result(rid, items[rid], score) for rid, score in final[:limit]]

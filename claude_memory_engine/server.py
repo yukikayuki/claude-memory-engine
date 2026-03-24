@@ -167,7 +167,19 @@ def main():
 
     print("loading embedding model...", file=sys.stderr)
     embed_query("warmup")
-    print("model loaded.", file=sys.stderr)
+    print("embedding model loaded.", file=sys.stderr)
+
+    import claude_memory_engine.config as _config
+    _config.RERANK_ENABLED = True
+    print("loading reranker model...", file=sys.stderr)
+    try:
+        from claude_memory_engine.reranker import rerank
+        rerank("warmup", ["warmup"], top_n=1)
+        print("reranker model loaded.", file=sys.stderr)
+    except Exception as e:
+        _config.RERANK_ENABLED = False
+        print(f"warning: failed to load reranker: {e}", file=sys.stderr)
+        print("continuing without reranking.", file=sys.stderr)
 
     _get_conn()
     print("database ready.", file=sys.stderr)
