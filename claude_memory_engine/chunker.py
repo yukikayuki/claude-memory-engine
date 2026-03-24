@@ -1,6 +1,7 @@
 """transcript.jsonl を Q&A ペアに分割する"""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,59 @@ class Chunk:
     timestamp: str
     session_id: str
     project: str
+    importance: float = 1.0
+
+
+# ピン留め: ユーザーが明示的に記憶を要求 → 時間減衰に抗する高スコア
+_PIN_PATTERNS = re.compile(
+    r"覚えて|忘れないで|記憶して|メモして|remember\s+this",
+    re.IGNORECASE,
+)
+
+# 重要度を上げるキーワード（ユーザーテキスト内）
+_HIGH_IMPORTANCE_PATTERNS = re.compile(
+    r"理由|なぜ|設計|方針|決定|ルール|規約|注意|重要|禁止",
+)
+
+# 低重要度と判定する短い応答パターン
+_LOW_IMPORTANCE_PATTERNS = re.compile(
+    r"^(はい|ok|yes|了解|わかりました|続けて|お願い|ありがとう|thx|thanks)$",
+    re.IGNORECASE,
+)
+
+_CODE_BLOCK_RE = re.compile(r"```")
+
+# ピン留めされた記憶のスコア。通常最大(2.0)の5倍。
+# 半減期30日の時間減衰で1年後に decay≈0.00053 でも 10.0*0.00053≈0.0053 > SCORE_THRESHOLD(0.005)
+PINNED_IMPORTANCE = 10.0
+
+
+def _score_importance(user_text: str, assistant_text: str) -> float:
+    """Q&Aペアの重要度をスコアリングする。ピン留め時は PINNED_IMPORTANCE を返す。"""
+    # ピン留め → 時間減衰に抗する高スコア
+    if _PIN_PATTERNS.search(user_text):
+        return PINNED_IMPORTANCE
+
+    score = 1.0
+
+    # ユーザー入力が短い雑談・相槌 → 低スコア
+    user_stripped = user_text.strip()
+    if len(user_stripped) < 10 and _LOW_IMPORTANCE_PATTERNS.match(user_stripped):
+        return 0.3
+
+    # 重要キーワードを含む → 加点
+    if _HIGH_IMPORTANCE_PATTERNS.search(user_text):
+        score += 0.5
+
+    # ユーザー入力が長い（詳細な説明・指示）→ 加点
+    if len(user_text) > 200:
+        score += 0.3
+
+    # アシスタント応答にコードブロックがある → 加点
+    if _CODE_BLOCK_RE.search(assistant_text):
+        score += 0.2
+
+    return min(score, 2.0)
 
 
 def _extract_text(content) -> str | None:
@@ -83,6 +137,7 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
                     timestamp=pending_timestamp,
                     session_id=pending_session_id,
                     project=pending_project,
+                    importance=_score_importance(pending_user_text, text),
                 ))
                 pending_user_text = None
 

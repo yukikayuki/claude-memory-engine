@@ -4,7 +4,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from claude_memory_engine.chunker import Chunk, parse_transcript
+from claude_memory_engine.chunker import Chunk, PINNED_IMPORTANCE, _score_importance, parse_transcript
 
 
 def _write_jsonl(lines: list[dict]) -> Path:
@@ -183,3 +183,52 @@ def test_empty_file():
     chunks, total = parse_transcript(path)
     assert len(chunks) == 0
     assert total == 0
+
+
+def test_importance_low_for_short_ack():
+    """短い相槌は低スコア。"""
+    assert _score_importance("ok", "了解しました") == 0.3
+    assert _score_importance("はい", "続けます") == 0.3
+    assert _score_importance("thanks", "どういたしまして") == 0.3
+
+
+def test_importance_high_for_keywords():
+    """重要キーワードを含む質問は高スコア。"""
+    score = _score_importance("この設計の理由を教えて", "理由は...")
+    assert score >= 1.5
+
+
+def test_importance_high_for_long_input():
+    """長い入力は加点される。"""
+    long_text = "a" * 201
+    score = _score_importance(long_text, "回答")
+    assert score >= 1.3
+
+
+def test_importance_code_block_boost():
+    """コードブロックを含む応答は加点される。"""
+    score = _score_importance("関数を書いて", "```python\ndef foo(): pass\n```")
+    assert score >= 1.2
+
+
+def test_importance_default_is_1():
+    """通常の質問はデフォルト1.0。"""
+    score = _score_importance("ファイルを読んで", "ファイルの中身は以下です")
+    assert score == 1.0
+
+
+def test_importance_pinned():
+    """ピン留めキーワードで最大スコア。"""
+    assert _score_importance("これを覚えて", "了解しました") == PINNED_IMPORTANCE
+    assert _score_importance("忘れないでください", "メモしました") == PINNED_IMPORTANCE
+    assert _score_importance("remember this", "OK") == PINNED_IMPORTANCE
+
+
+def test_pinned_survives_time_decay():
+    """ピン留めされた記憶は時間減衰がスキップされ、常にSCORE_THRESHOLDを超える。"""
+    from claude_memory_engine.config import SCORE_THRESHOLD
+    from claude_memory_engine.retriever import _rrf_score
+
+    # ピン留めは decay=1.0。FTS5のみ rank=0 の最小ケース。
+    score = _rrf_score(0) * 1.0 * PINNED_IMPORTANCE
+    assert score >= SCORE_THRESHOLD

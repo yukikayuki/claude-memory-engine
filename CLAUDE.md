@@ -46,9 +46,9 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | モジュール | 責務 |
 |-----------|------|
 | `server.py` | HTTPサーバー。/ingest, /search, /backfill, /health |
-| `chunker.py` | transcript.jsonl → Q&Aペア。thinking/tool_use/tool_resultはスキップ |
+| `chunker.py` | transcript.jsonl → Q&Aペア + 重要度スコアリング。thinking/tool_use/tool_resultはスキップ |
 | `storage.py` | SQLite CRUD + FTS5 + sqlite-vec |
-| `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） |
+| `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） + 重要度 |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
 | `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD の一元管理 |
 | `ingest.py` | 共通 ingest ロジック。server_ingest / local_ingest |
@@ -71,4 +71,4 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-17テスト: chunker(6), retriever(6), storage(5)
+24テスト: chunker(13), retriever(6), storage(5)

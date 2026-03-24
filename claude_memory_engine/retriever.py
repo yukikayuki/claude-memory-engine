@@ -80,13 +80,15 @@ def search(
             items[rid] = row
 
     # 時間減衰 × 重要度 × プロジェクトブーストを適用
+    from claude_memory_engine.chunker import PINNED_IMPORTANCE
     from claude_memory_engine.config import PROJECT_BOOST
 
     final: list[tuple[int, float]] = []
     for rid, rrf in scores.items():
         row = items[rid]
-        decay = _time_decay(row["created_at"], half_life_days)
         importance = row.get("importance", 1.0)
+        # ピン留めされた記憶は時間減衰をスキップ
+        decay = 1.0 if importance >= PINNED_IMPORTANCE else _time_decay(row["created_at"], half_life_days)
         project_boost = PROJECT_BOOST if current_project and row.get("project") == current_project else 1.0
         final.append((rid, rrf * decay * importance * project_boost))
 
