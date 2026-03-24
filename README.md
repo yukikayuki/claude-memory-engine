@@ -36,6 +36,9 @@ uv run --directory ~/.claude/memory-engine claude-memory setup
 
 # サーバーを起動（初回のみ。以降はMac起動時に自動起動）
 launchctl load ~/Library/LaunchAgents/com.claude.memory-engine.plist
+
+# 既存セッションを一括取り込み（サーバー起動後に実行）
+uv run --directory ~/.claude/memory-engine claude-memory bulk-ingest
 ```
 
 ## 使い方
@@ -79,7 +82,7 @@ Claude Code hooks → HTTP → memory-engine server (常駐)
                               └── retriever: RRF + 時間減衰 + 重要度 + ブースト → リランキング
 ```
 
-詳細は [docs/architecture.md](docs/architecture.md) を参照。
+詳細は [docs/architecture.md](docs/architecture.md)、運用は [docs/ops.md](docs/ops.md) を参照。
 
 ## ライセンス
 
