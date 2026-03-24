@@ -35,13 +35,10 @@ _LOW_IMPORTANCE_PATTERNS = re.compile(
 
 _CODE_BLOCK_RE = re.compile(r"```")
 
-# ピン留めされた記憶のスコア。通常最大(2.0)の5倍。
-# 半減期30日の時間減衰で1年後に decay≈0.00053 でも 10.0*0.00053≈0.0053 > SCORE_THRESHOLD(0.005)
-PINNED_IMPORTANCE = 10.0
-
 
 def _score_importance(user_text: str, assistant_text: str) -> float:
     """Q&Aペアの重要度をスコアリングする。ピン留め時は PINNED_IMPORTANCE を返す。"""
+    from claude_memory_engine.config import PINNED_IMPORTANCE
     # ピン留め → 時間減衰に抗する高スコア
     if _PIN_PATTERNS.search(user_text):
         return PINNED_IMPORTANCE

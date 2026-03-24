@@ -4,6 +4,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
+from claude_memory_engine.config import PINNED_IMPORTANCE, PROJECT_BOOST
 from claude_memory_engine.storage import fts_search, vector_search
 
 
@@ -58,31 +59,26 @@ def search(
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
 
-    # FTS5 キーワード検索
-    fts_results = fts_search(conn, query, limit=20)
-    for rank, row in enumerate(fts_results):
-        if exclude_session_id and row["session_id"] == exclude_session_id:
-            continue
-        rid = row["id"]
-        scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
-        items[rid] = row
-
-    # ベクトル検索
-    if use_vector and _has_embeddings(conn):
-        from claude_memory_engine.embedder import embed_query
-        query_vec = embed_query(query)
-        vec_results = vector_search(conn, query_vec, limit=20)
-        for rank, row in enumerate(vec_results):
+    def _accumulate(results: list[dict]) -> None:
+        rank = 0
+        for row in results:
             if exclude_session_id and row["session_id"] == exclude_session_id:
                 continue
             rid = row["id"]
             scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
             items[rid] = row
+            rank += 1
+
+    # FTS5 キーワード検索
+    _accumulate(fts_search(conn, query, limit=20))
+
+    # ベクトル検索
+    if use_vector and _has_embeddings(conn):
+        from claude_memory_engine.embedder import embed_query
+        query_vec = embed_query(query)
+        _accumulate(vector_search(conn, query_vec, limit=20))
 
     # 時間減衰 × 重要度 × プロジェクトブーストを適用
-    from claude_memory_engine.chunker import PINNED_IMPORTANCE
-    from claude_memory_engine.config import PROJECT_BOOST
-
     final: list[tuple[int, float]] = []
     for rid, rrf in scores.items():
         row = items[rid]

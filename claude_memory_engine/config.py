@@ -12,3 +12,6 @@ SCORE_THRESHOLD = 0.005
 # 同一プロジェクトの記憶に掛けるブースト係数。
 # 1.5 = 同一プロジェクトの結果を 50% 優先する。
 PROJECT_BOOST = 1.5
+
+# ピン留めされた記憶のスコア。この値以上の importance は時間減衰をスキップする。
+PINNED_IMPORTANCE = 10.0

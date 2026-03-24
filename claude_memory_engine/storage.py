@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS memories (
     chunk_hash     TEXT NOT NULL UNIQUE,
     timestamp      TEXT NOT NULL,
     created_at     REAL NOT NULL,
+    importance     REAL NOT NULL DEFAULT 1.0,
     embedding      BLOB
 );
 
@@ -94,6 +95,11 @@ def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
     conn.executescript(_FTS_SCHEMA)
     conn.executescript(_TRIGGERS)
+    # マイグレーション: 既存DBに importance カラムがなければ追加
+    try:
+        conn.execute("ALTER TABLE memories ADD COLUMN importance REAL NOT NULL DEFAULT 1.0")
+    except sqlite3.OperationalError:
+        pass  # カラムが既に存在する
     conn.commit()
 
 
@@ -130,8 +136,8 @@ def save_chunks(
         try:
             conn.execute(
                 """INSERT INTO memories
-                   (session_id, project, user_text, assistant_text, chunk_hash, timestamp, created_at, embedding)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (session_id, project, user_text, assistant_text, chunk_hash, timestamp, created_at, importance, embedding)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     chunk.session_id,
                     chunk.project,
@@ -140,6 +146,7 @@ def save_chunks(
                     h,
                     chunk.timestamp,
                     now,
+                    chunk.importance,
                     emb_blob,
                 ),
             )
@@ -156,7 +163,7 @@ def fts_search(conn: sqlite3.Connection, query: str, limit: int = 20) -> list[di
     try:
         rows = conn.execute(
             """SELECT m.id, m.session_id, m.project, m.user_text, m.assistant_text,
-                      m.timestamp, m.created_at, rank AS score
+                      m.timestamp, m.created_at, m.importance, rank AS score
                FROM memories_fts
                JOIN memories m ON memories_fts.rowid = m.id
                WHERE memories_fts MATCH ?
@@ -176,7 +183,7 @@ def vector_search(
     blob = vec_to_blob(query_vec)
     rows = conn.execute(
         """SELECT id, session_id, project, user_text, assistant_text,
-                  timestamp, created_at,
+                  timestamp, created_at, importance,
                   vec_distance_cosine(embedding, ?) AS distance
            FROM memories
            WHERE embedding IS NOT NULL

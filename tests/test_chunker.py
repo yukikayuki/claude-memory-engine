@@ -4,7 +4,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from claude_memory_engine.chunker import Chunk, PINNED_IMPORTANCE, _score_importance, parse_transcript
+from claude_memory_engine.chunker import Chunk, _score_importance, parse_transcript
+from claude_memory_engine.config import PINNED_IMPORTANCE
 
 
 def _write_jsonl(lines: list[dict]) -> Path:
