@@ -52,12 +52,14 @@ def _format_results(results: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _server_search(query: str, exclude_session_id: str | None = None) -> list[dict] | None:
+def _server_search(query: str, exclude_session_id: str | None = None, current_project: str | None = None) -> list[dict] | None:
     """サーバーに検索を委譲する。失敗なら None。"""
     try:
         payload = {"query": query, "limit": 5}
         if exclude_session_id:
             payload["exclude_session_id"] = exclude_session_id
+        if current_project:
+            payload["current_project"] = current_project
         body = json.dumps(payload).encode()
         req = urllib.request.Request(f"{SERVER_URL}/search", data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -67,7 +69,7 @@ def _server_search(query: str, exclude_session_id: str | None = None) -> list[di
         return None
 
 
-def _local_search(query: str, conn=None, exclude_session_id: str | None = None) -> list[dict]:
+def _local_search(query: str, conn=None, exclude_session_id: str | None = None, current_project: str | None = None) -> list[dict]:
     """サーバーなし時のフォールバック: FTS5 のみで検索。"""
     from claude_memory_engine.config import SCORE_THRESHOLD
     from claude_memory_engine.retriever import search
@@ -78,7 +80,7 @@ def _local_search(query: str, conn=None, exclude_session_id: str | None = None) 
         conn = get_connection()
     try:
         init_db(conn)
-        results = search(conn, query, limit=5, use_vector=False, exclude_session_id=exclude_session_id)
+        results = search(conn, query, limit=5, use_vector=False, exclude_session_id=exclude_session_id, current_project=current_project)
         return [
             {
                 "user_text": r.user_text,
@@ -107,6 +109,7 @@ def main() -> None:
 
     # セッション途中の差分 ingest
     session_id = data.get("session_id")
+    current_project = data.get("cwd")
     transcript_path = data.get("transcript_path") or (_find_transcript(session_id) if session_id else None)
 
     if transcript_path and session_id:
@@ -117,7 +120,7 @@ def main() -> None:
             conn = get_connection()
             try:
                 local_ingest(transcript_path, session_id, conn=conn)
-                results = _local_search(prompt, conn=conn, exclude_session_id=session_id)
+                results = _local_search(prompt, conn=conn, exclude_session_id=session_id, current_project=current_project)
             finally:
                 conn.close()
             output = _format_results(results)
@@ -126,9 +129,9 @@ def main() -> None:
             return
 
     # サーバー経由の検索
-    results = _server_search(prompt, exclude_session_id=session_id)
+    results = _server_search(prompt, exclude_session_id=session_id, current_project=current_project)
     if results is None:
-        results = _local_search(prompt, exclude_session_id=session_id)
+        results = _local_search(prompt, exclude_session_id=session_id, current_project=current_project)
 
     output = _format_results(results)
     if output:

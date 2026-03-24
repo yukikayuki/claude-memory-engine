@@ -46,12 +46,14 @@ def search(
     half_life_days: int = 30,
     use_vector: bool = True,
     exclude_session_id: str | None = None,
+    current_project: str | None = None,
 ) -> list[SearchResult]:
     """
     検索を実行する。
 
     use_vector=True かつ DB にベクトルデータがある場合、ベクトル検索を併用する。
     exclude_session_id を指定すると、そのセッションの結果を除外する。
+    current_project を指定すると、同一プロジェクトの結果をブーストする。
     """
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
@@ -77,12 +79,16 @@ def search(
             scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
             items[rid] = row
 
-    # 時間減衰 × 重要度を適用
+    # 時間減衰 × 重要度 × プロジェクトブーストを適用
+    from claude_memory_engine.config import PROJECT_BOOST
+
     final: list[tuple[int, float]] = []
     for rid, rrf in scores.items():
-        decay = _time_decay(items[rid]["created_at"], half_life_days)
-        importance = items[rid].get("importance", 1.0)
-        final.append((rid, rrf * decay * importance))
+        row = items[rid]
+        decay = _time_decay(row["created_at"], half_life_days)
+        importance = row.get("importance", 1.0)
+        project_boost = PROJECT_BOOST if current_project and row.get("project") == current_project else 1.0
+        final.append((rid, rrf * decay * importance * project_boost))
 
     final.sort(key=lambda x: x[1], reverse=True)
 
