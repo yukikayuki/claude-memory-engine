@@ -8,11 +8,13 @@ Claude Code の長期記憶エンジン。セッション間で失われる会�
 - **マルチターン対応**: セッション途中でも差分 ingest し、直前の Q&A を即座に検索可能
 - **自動注入**: プロンプト送信時に関連する過去の記憶をコンテキストに注入
 - **ハイブリッド検索**: FTS5 キーワード検索 + Ruri v3-310m ベクトル検索
+- **Cross-Encoder リランキング**: 上位候補を日本語特化 Cross-Encoder で再スコアリング
+- **文脈付き embedding**: 前の Q&A を文脈として embedding に含め、文脈依存の発言も検索可能
 - **重要度スコアリング**: Q&A の内容に応じた重要度判定（設計判断 > 一般質問 > 相槌）
 - **ピン留め**: 「覚えて」「remember this」等で記憶を永続化（時間減衰をスキップ）
 - **プロジェクト優先**: 同一プロジェクトの記憶を 1.5 倍ブースト
-- **サーバー常駐**: embedding モデルを1プロセスに常駐（~300MB RSS）
-- **フォールバック**: サーバー停止時は FTS5 のみで動作
+- **サーバー常駐**: embedding + reranker モデルを1プロセスに常駐（~430MB RSS）
+- **フォールバック**: サーバー停止時は FTS5 のみで動作。リランカー失敗時も RRF にフォールバック
 
 ## 前提条件
 
@@ -70,10 +72,11 @@ uv run --directory ~/.claude/memory-engine claude-memory uninstall
 
 ```
 Claude Code hooks → HTTP → memory-engine server (常駐)
-                              ├── chunker: transcript.jsonl → Q&A ペア + 重要度スコアリング
+                              ├── chunker: transcript.jsonl → Q&A ペア + 重要度 + 文脈付与
                               ├── embedder: Ruri v3-310m (512文字切り詰め)
+                              ├── reranker: Cross-Encoder リランキング
                               ├── storage: SQLite + FTS5 + sqlite-vec
-                              └── retriever: RRF + 時間減衰 + 重要度 + プロジェクトブースト
+                              └── retriever: RRF + 時間減衰 + 重要度 + ブースト → リランキング
 ```
 
 詳細は [docs/architecture.md](docs/architecture.md) を参照。
