@@ -26,6 +26,9 @@ uv run --directory ~/.claude/memory-engine claude-memory status
 
 # セットアップ（hooks + launchd + skill）
 uv run --directory ~/.claude/memory-engine claude-memory setup
+
+# 既存セッションの一括取り込み
+uv run --directory ~/.claude/memory-engine claude-memory bulk-ingest
 ```
 
 ## アーキテクチャ
