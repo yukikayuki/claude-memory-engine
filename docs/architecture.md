@@ -40,19 +40,26 @@ Claude Code の長期記憶エンジン。セッション間で失われる会�
                     ┌─────────────────────▼──────────────────────┐
                     │     memory-engine server (常駐プロセス)       │
                     │     http://127.0.0.1:7432                   │
-                    │     メモリ使用量: ~300MB (RSS)                │
+                    │     メモリ使用量: ~430MB (RSS)                │
+                    │     (Ruri 300MB + Reranker 130MB)            │
                     │                                              │
                     │  ┌───────────┐    ┌──────────────────┐      │
                     │  │ chunker   │───→│ storage          │      │
                     │  │ (.jsonl   │    │ (SQLite+FTS5     │      │
-                    │  │  → Q&A)   │    │  +sqlite-vec)    │      │
-                    │  └───────────┘    └────────┬─────────┘      │
-                    │                            │                 │
+                    │  │  → Q&A    │    │  +sqlite-vec)    │      │
+                    │  │  +重要度  │    └────────┬─────────┘      │
+                    │  │  +文脈)   │             │                 │
+                    │  └───────────┘    ┌────────▼─────────┐      │
+                    │                   │ retriever        │      │
+                    │  ┌───────────┐    │ (RRF+時間減衰    │      │
+                    │  │ embedder  │←──│  +重要度+ブースト│      │
+                    │  │ (Ruri v3) │    │  →リランキング)  │      │
+                    │  │ 常駐ロード │    └────────┬─────────┘      │
+                    │  └───────────┘             │                 │
                     │  ┌───────────┐    ┌────────▼─────────┐      │
-                    │  │ embedder  │←──│ retriever        │      │
-                    │  │ (Ruri v3) │    │ (RRF+時間減衰)   │      │
-                    │  │ 常駐ロード │    └──────────────────┘      │
-                    │  └───────────┘                               │
+                    │  │ reranker  │←──│ Cross-Encoder    │      │
+                    │  │ (常駐)    │    │ 再スコアリング    │      │
+                    │  └───────────┘    └──────────────────┘      │
                     └──────────────────────────────────────────────┘
                                           │
                               ┌───────────▼────────────┐
@@ -73,7 +80,8 @@ embedding モデル（Ruri v3-310m + PyTorch）は約 300MB のメモリを消�
 ### サーバー（`claude_memory_engine/server.py`）
 
 - `http://127.0.0.1:7432` で待機
-- 起動時に Ruri v3-310m を事前ロード（~30秒）
+- 起動時に Ruri v3-310m + Cross-Encoder を事前ロード（~40秒）
+- リランカーのロードに失敗した場合は警告ログを出してリランキングなしで継続
 - `launchd` でMac起動時に自動起動、クラッシュ時も自動復旧
 
 | エンドポイント | メソッド | 機能 |
@@ -126,6 +134,7 @@ Claude 応答完了
     → 時間減衰 (半減期30日) を適用（ピン留め記憶はスキップ）
     → 重要度スコアを乗算
     → 同一プロジェクトの記憶をブースト (×1.5)
+    → 上位10件を Cross-Encoder でリランキング（順序のみ変更、スコアは RRF を保持）
     → スコア閾値 (0.005) 未満の結果を除外
     → 上位5件を返却
   → サーバー停止時: ローカルで FTS5 のみ検索（DB接続を ingest と共有）
@@ -152,13 +161,14 @@ Claude 応答完了
 | `server.py` | HTTP サーバー。モデル常駐、保存・検索・バックフィルのエンドポイント提供 |
 | `chunker.py` | transcript.jsonl → Q&A ペア分割 + 重要度スコアリング。user/assistant のテキストブロックのみ抽出し、thinking・tool_use・tool_result・progress はスキップ |
 | `storage.py` | SQLite の初期化・CRUD。FTS5 全文検索インデックス管理。sqlite-vec によるベクトル検索。差分管理テーブル操作 |
-| `retriever.py` | FTS5 + ベクトルのハイブリッド検索。RRF スコア統合、時間減衰、重要度、プロジェクトブースト、セッション除外の適用 |
+| `retriever.py` | FTS5 + ベクトルのハイブリッド検索。RRF スコア統合、時間減衰、重要度、プロジェクトブースト、セッション除外、Cross-Encoder リランキング |
+| `reranker.py` | Cross-Encoder（japanese-reranker-cross-encoder-small-v1）によるリランキング。遅延ロードで hook 安全 |
 | `embedder.py` | Ruri v3-310m による埋め込みベクトル生成。テキストは 512 文字に切り詰め。サーバープロセスでのみ使用 |
 | `ingest.py` | 共通 ingest ロジック（server_ingest / local_ingest）。hook_stop と hook_prompt で共用 |
 | `hook_stop.py` | Stop hook: ingest.py を呼び出す |
 | `hook_prompt.py` | Prompt hook: 差分 ingest + 検索。サーバー停止時は DB 接続を ingest と検索で共有 |
 | `search_cli.py` | 手動検索の CLI。stdin から JSON を受け取り、整形結果を stdout に出力 |
-| `config.py` | 共通設定（PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE） |
+| `config.py` | 共通設定（PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE, RERANK_*） |
 | `cli.py` | セットアップ・状態確認・アンインストール CLI |
 | `backfill.py` | 既存データへの embedding 一括付与（サーバー経由） |
 
@@ -259,11 +269,33 @@ Q&A ペアの内容に基づいて重要度（importance）を自動付与する
 
 現在セッションの Q&A は検索結果から除外する。ユーザーが既に文脈を持つ情報を重複注入しない。
 
+### Cross-Encoder リランキング
+
+RRF + 各種ブースト後の上位 `RERANK_TOP_N`（10件）を Cross-Encoder で再スコアリングし、最終的な順序を決定する。
+
+- モデル: `hotchpotch/japanese-reranker-cross-encoder-small-v1`（日本語特化、~130MB）
+- Cross-Encoder は query と document を同時に読むため、Bi-Encoder（Ruri）より精度が高い
+- **順序のみ変更**。スコアは RRF のものを保持し、SCORE_THRESHOLD との整合性を維持
+- `RERANK_ENABLED` はデフォルト False。サーバー起動時に True に切り替え
+- リランカー失敗時は RRF 結果にフォールバック（stderr にログ）
+
+### 文脈付き embedding
+
+各チャンクの embedding 生成時に、前の Q&A ペアの要約（各100文字）を文脈として含める。
+
+```
+embedding テキスト = {前Q&Aの要約} {user_text} {assistant_text}
+```
+
+「その方法で進めて」のような文脈依存の発言も、前の Q&A の内容でベクトル検索にヒットする。差分 ingest（`start_line > 0`）でも前方スキャンで直前の Q&A を復元する。
+
 ### 最終スコア
 
 **最終スコア** = `rrf_score × time_decay × importance × project_boost`
 
 （ピン留め記憶の場合、time_decay = 1.0）
+
+最終スコアで順位を決定した後、Cross-Encoder で並び替える。
 
 ## Claude Code 統合
 
@@ -303,6 +335,8 @@ transcript.jsonl の各行を以下のルールで Q&A ペアに変換する:
 
 **ペアリング**: user → assistant の順に出現したペアを 1 チャンクとする。
 
+**文脈（context）**: 各チャンクに前の Q&A ペアの要約（各100文字）を `context` フィールドとして付与。embedding 生成時に含める（DBには保存しない）。差分 ingest 時は前方スキャンで直前の Q&A を復元する。
+
 ## 技術スタック
 
 | 項目 | 技術 |
@@ -313,6 +347,7 @@ transcript.jsonl の各行を以下のルールで Q&A ペアに変換する:
 | 全文検索 | FTS5（trigram トークナイザー） |
 | ベクトル検索 | sqlite-vec + Ruri v3-310m |
 | 埋め込みモデル | cl-nagoya/ruri-v3-310m（768次元） |
+| リランキング | hotchpotch/japanese-reranker-cross-encoder-small-v1 |
 | HTTP サーバー | Python 標準ライブラリ http.server |
 | プロセス管理 | macOS launchd |
 | テスト | pytest |
@@ -321,14 +356,16 @@ transcript.jsonl の各行を以下のルールで Q&A ペアに変換する:
 
 | コンポーネント | 使用量 |
 |--------------|--------|
-| サーバープロセス（Ruri v3-310m + PyTorch） | ~300MB RSS |
+| サーバープロセス（Ruri v3-310m + Cross-Encoder + PyTorch） | ~430MB RSS |
 | hook プロセス（HTTP 通信のみ） | ~30MB RSS（一時的） |
 | SQLite DB（134レコード時点） | ~1MB |
 
 ## 制限事項・既知の課題
 
-1. **サーバー停止時はベクトル検索なし**: FTS5 のみのフォールバック。同義語・言い換えの検索精度が低下する
-2. **テキスト 512 文字で切り詰め**: embedding 生成時にテキストを切り詰めるため、長文の後半部分はベクトル検索に反映されない
+1. **サーバー停止時はベクトル検索・リランキングなし**: FTS5 のみのフォールバック。同義語・言い換えの検索精度が低下する
+2. **テキスト 512 文字で切り詰め**: embedding 生成時にテキスト（context 含む）を切り詰めるため、長文の後半部分はベクトル検索に反映されない
 3. **Stop hook は毎応答ごとに発火**: 差分管理で効率化しているが、長いセッションでは transcript 全体の読み込みが発生する
 4. **短いプロンプト（5文字未満）は自動注入をスキップ**: ノイズ削減のため
-5. **サーバー起動に ~30秒**: モデルロードのため。launchd の KeepAlive で自動復旧するが、起動直後はフォールバックモードになる
+5. **サーバー起動に ~40秒**: 2つのモデルロードのため。launchd の KeepAlive で自動復旧するが、起動直後はフォールバックモードになる
+6. **embedding フォーマット混在**: 新規 ingest は `{context} {user_text} {assistant_text}` で embedding を生成するが、`/backfill` は `{user_text} {assistant_text}` のみ。DB 内でフォーマットが混在する
+7. **リランキングは検索を +200〜500ms 遅くする**: Cross-Encoder の推論コスト。10件の再スコアリングで発生

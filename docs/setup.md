@@ -38,7 +38,7 @@ uv sync --directory ~/.claude/memory-engine
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-27テストが全て PASSED になれば OK。
+30テストが全て PASSED になれば OK。
 
 ### 4. セットアップ（自動）
 
@@ -274,8 +274,9 @@ launchctl load ~/Library/LaunchAgents/com.claude.memory-engine.plist
 │   ├── chunker.py               # transcript → Q&A チャンク分割 + 重要度スコアリング
 │   ├── embedder.py              # ベクトル化（512文字切り詰め）
 │   ├── storage.py               # SQLite CRUD
-│   ├── retriever.py             # ハイブリッド検索（RRF + 時間減衰 + 重要度 + プロジェクトブースト）
-│   ├── config.py                # 共通設定（PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE）
+│   ├── retriever.py             # ハイブリッド検索（RRF + 時間減衰 + 重要度 + ブースト → リランキング）
+│   ├── reranker.py              # Cross-Encoder リランキング
+│   ├── config.py                # 共通設定（PORT, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE, RERANK_*）
 │   ├── ingest.py                # 共通 ingest ロジック（server_ingest / local_ingest）
 │   ├── hook_stop.py             # Stop hook（ingest.py を呼び出す）
 │   ├── hook_prompt.py           # Prompt hook（差分 ingest + 検索）
