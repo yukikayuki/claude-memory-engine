@@ -6,8 +6,8 @@ Claude Code の長期記憶エンジン。セッション間の会話コンテ�
 
 ## 技術スタック
 
-- Python 3.13（Homebrew — `enable_load_extension` 必須）
-- uv（パッケージ管理）
+- Python 3.13（uv が自動管理。`enable_load_extension` 対応済み）
+- uv（Python・パッケージ管理）
 - SQLite + FTS5 + sqlite-vec
 - sentence-transformers（Ruri v3-310m）
 - pytest
@@ -50,7 +50,7 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | `storage.py` | SQLite CRUD + FTS5 + sqlite-vec |
 | `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
-| `config.py` | PORT, SERVER_URL の一元管理 |
+| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD の一元管理 |
 | `hook_stop.py` | Stop hook。サーバーHTTP → FTS5フォールバック |
 | `hook_prompt.py` | Prompt hook。サーバーHTTP → FTS5フォールバック |
 | `cli.py` | setup / status / uninstall CLI |
@@ -70,4 +70,4 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-16テスト: chunker(6), retriever(5), storage(5)
+17テスト: chunker(6), retriever(6), storage(5)

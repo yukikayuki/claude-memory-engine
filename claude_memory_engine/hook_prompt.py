@@ -56,6 +56,7 @@ def _server_search(query: str) -> list[dict] | None:
 
 def _local_search(query: str) -> list[dict]:
     """サーバーなし時のフォールバック: FTS5 のみで検索。"""
+    from claude_memory_engine.config import SCORE_THRESHOLD
     from claude_memory_engine.retriever import search
     from claude_memory_engine.storage import get_connection, init_db
 
@@ -71,6 +72,7 @@ def _local_search(query: str) -> list[dict]:
                 "project": r.project,
             }
             for r in results
+            if r.score >= SCORE_THRESHOLD
         ]
     finally:
         conn.close()
