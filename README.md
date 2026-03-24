@@ -82,7 +82,13 @@ Claude Code hooks → HTTP → memory-engine server (常駐)
                               └── retriever: RRF + 時間減衰 + 重要度 + ブースト → リランキング
 ```
 
-詳細は [docs/architecture.md](docs/architecture.md)、運用は [docs/ops.md](docs/ops.md) を参照。
+| ドキュメント | 内容 |
+|-------------|------|
+| [docs/architecture.md](docs/architecture.md) | アーキテクチャ・検索アルゴリズム・DB設計 |
+| [docs/setup.md](docs/setup.md) | インストール・セットアップ・アンインストール |
+| [docs/ops.md](docs/ops.md) | 運用・サーバー管理・トラブルシューティング |
+| [docs/tips.md](docs/tips.md) | 使いこなしのコツ・チューニング・FAQ |
+| [docs/upgrade.md](docs/upgrade.md) | アップグレード手順・バージョン別の注意事項 |
 
 ## ライセンス
 
