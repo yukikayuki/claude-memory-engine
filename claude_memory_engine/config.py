@@ -17,6 +17,7 @@ PROJECT_BOOST = 1.5
 PINNED_IMPORTANCE = 10.0
 
 # リランキング: Cross-Encoder で上位候補を再スコアリングする。
-RERANK_ENABLED = True
+# デフォルト False。サーバー起動時に True にする（テスト・CLI でモデルロードを防ぐ）。
+RERANK_ENABLED = False
 RERANK_MODEL = "hotchpotch/japanese-reranker-cross-encoder-small-v1"
 RERANK_TOP_N = 10  # RRF 後の上位 N 件をリランキング対象にする

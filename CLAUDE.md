@@ -35,7 +35,7 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
                               ├── chunker → 重要度スコアリング → storage (SQLite)
                               ├── embedder (Ruri v3-310m, 512文字切り詰め)
                               ├── reranker (Cross-Encoder リランキング)
-                              └── retriever (FTS5 + vector → RRF + リランキング + 時間減衰 + 重要度 + プロジェクトブースト)
+                              └── retriever (FTS5 + vector → RRF + 時間減衰 + 重要度 + プロジェクトブースト → リランキング)
 ```
 
 - **サーバー**: 1プロセス常駐でモデルをメモリに保持（~430MB RSS: Ruri 300MB + Reranker 130MB）

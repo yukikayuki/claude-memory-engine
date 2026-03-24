@@ -1,11 +1,18 @@
 """Cross-Encoder によるリランキング"""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from claude_memory_engine.config import RERANK_MODEL
 
-_model = None
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
+
+_model: CrossEncoder | None = None
 
 
-def _get_model():
+def _get_model() -> CrossEncoder:
     global _model
     if _model is None:
         from sentence_transformers import CrossEncoder
