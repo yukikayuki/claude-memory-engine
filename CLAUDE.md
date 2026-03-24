@@ -51,8 +51,9 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
 | `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD の一元管理 |
-| `hook_stop.py` | Stop hook。サーバーHTTP → FTS5フォールバック |
-| `hook_prompt.py` | Prompt hook。サーバーHTTP → FTS5フォールバック |
+| `ingest.py` | 共通 ingest ロジック。server_ingest / local_ingest |
+| `hook_stop.py` | Stop hook。ingest.py を呼び出す |
+| `hook_prompt.py` | Prompt hook。差分ingest + 検索。フォールバック時はDB接続を共有 |
 | `cli.py` | setup / status / uninstall CLI |
 | `backfill.py` | 既存データへのembedding一括付与（サーバー経由） |
 | `search_cli.py` | /memory-search スキル用CLI |
