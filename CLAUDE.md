@@ -6,8 +6,8 @@ Claude Code の長期記憶エンジン。セッション間の会話コンテ�
 
 ## 技術スタック
 
-- Python 3.13（Homebrew — `enable_load_extension` 必須）
-- uv（パッケージ管理）
+- Python 3.13（uv が自動管理。`enable_load_extension` 対応済み）
+- uv（Python・パッケージ管理）
 - SQLite + FTS5 + sqlite-vec
 - sentence-transformers（Ruri v3-310m）
 - pytest
@@ -32,9 +32,9 @@ uv run --directory ~/.claude/memory-engine claude-memory setup
 
 ```
 Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
-                              ├── chunker → storage (SQLite)
+                              ├── chunker → 重要度スコアリング → storage (SQLite)
                               ├── embedder (Ruri v3-310m, 512文字切り詰め)
-                              └── retriever (FTS5 + vector → RRF + 時間減衰)
+                              └── retriever (FTS5 + vector → RRF + 時間減衰 + 重要度 + プロジェクトブースト)
 ```
 
 - **サーバー**: 1プロセス常駐でモデルをメモリに保持（~300MB RSS）
@@ -46,13 +46,14 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | モジュール | 責務 |
 |-----------|------|
 | `server.py` | HTTPサーバー。/ingest, /search, /backfill, /health |
-| `chunker.py` | transcript.jsonl → Q&Aペア。thinking/tool_use/tool_resultはスキップ |
+| `chunker.py` | transcript.jsonl → Q&Aペア + 重要度スコアリング。thinking/tool_use/tool_resultはスキップ |
 | `storage.py` | SQLite CRUD + FTS5 + sqlite-vec |
-| `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） |
+| `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） + 重要度 |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
-| `config.py` | PORT, SERVER_URL の一元管理 |
-| `hook_stop.py` | Stop hook。サーバーHTTP → FTS5フォールバック |
-| `hook_prompt.py` | Prompt hook。サーバーHTTP → FTS5フォールバック |
+| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE の一元管理 |
+| `ingest.py` | 共通 ingest ロジック。server_ingest / local_ingest |
+| `hook_stop.py` | Stop hook。ingest.py を呼び出す |
+| `hook_prompt.py` | Prompt hook。差分ingest + 検索。フォールバック時はDB接続を共有 |
 | `cli.py` | setup / status / uninstall CLI |
 | `backfill.py` | 既存データへのembedding一括付与（サーバー経由） |
 | `search_cli.py` | /memory-search スキル用CLI |
@@ -70,4 +71,4 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-16テスト: chunker(6), retriever(5), storage(5)
+27テスト: chunker(13), retriever(9), storage(5)

@@ -4,6 +4,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
+from claude_memory_engine.config import PINNED_IMPORTANCE, PROJECT_BOOST
 from claude_memory_engine.storage import fts_search, vector_search
 
 
@@ -45,37 +46,47 @@ def search(
     limit: int = 5,
     half_life_days: int = 30,
     use_vector: bool = True,
+    exclude_session_id: str | None = None,
+    current_project: str | None = None,
 ) -> list[SearchResult]:
     """
     検索を実行する。
 
     use_vector=True かつ DB にベクトルデータがある場合、ベクトル検索を併用する。
+    exclude_session_id を指定すると、そのセッションの結果を除外する。
+    current_project を指定すると、同一プロジェクトの結果をブーストする。
     """
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
 
+    def _accumulate(results: list[dict]) -> None:
+        rank = 0
+        for row in results:
+            if exclude_session_id and row["session_id"] == exclude_session_id:
+                continue
+            rid = row["id"]
+            scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
+            items[rid] = row
+            rank += 1
+
     # FTS5 キーワード検索
-    fts_results = fts_search(conn, query, limit=20)
-    for rank, row in enumerate(fts_results):
-        rid = row["id"]
-        scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
-        items[rid] = row
+    _accumulate(fts_search(conn, query, limit=20))
 
     # ベクトル検索
     if use_vector and _has_embeddings(conn):
         from claude_memory_engine.embedder import embed_query
         query_vec = embed_query(query)
-        vec_results = vector_search(conn, query_vec, limit=20)
-        for rank, row in enumerate(vec_results):
-            rid = row["id"]
-            scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
-            items[rid] = row
+        _accumulate(vector_search(conn, query_vec, limit=20))
 
-    # 時間減衰を適用
+    # 時間減衰 × 重要度 × プロジェクトブーストを適用
     final: list[tuple[int, float]] = []
     for rid, rrf in scores.items():
-        decay = _time_decay(items[rid]["created_at"], half_life_days)
-        final.append((rid, rrf * decay))
+        row = items[rid]
+        importance = row.get("importance", 1.0)
+        # ピン留めされた記憶は時間減衰をスキップ
+        decay = 1.0 if importance >= PINNED_IMPORTANCE else _time_decay(row["created_at"], half_life_days)
+        project_boost = PROJECT_BOOST if current_project and row.get("project") == current_project else 1.0
+        final.append((rid, rrf * decay * importance * project_boost))
 
     final.sort(key=lambda x: x[1], reverse=True)
 

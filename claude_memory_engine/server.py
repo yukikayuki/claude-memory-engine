@@ -5,7 +5,7 @@ import sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 from claude_memory_engine.chunker import parse_transcript
-from claude_memory_engine.config import PORT
+from claude_memory_engine.config import PORT, SCORE_THRESHOLD
 from claude_memory_engine.embedder import embed_documents, embed_query
 from claude_memory_engine.retriever import search
 from claude_memory_engine.storage import (
@@ -109,7 +109,14 @@ class MemoryHandler(BaseHTTPRequestHandler):
             return
 
         conn = _get_conn()
-        results = search(conn, query, limit=limit)
+        try:
+            min_score = float(data.get("min_score", SCORE_THRESHOLD))
+        except (TypeError, ValueError):
+            self._respond(400, {"error": "min_score must be a number"})
+            return
+        exclude_session = data.get("exclude_session_id")
+        current_project = data.get("current_project")
+        results = search(conn, query, limit=limit, exclude_session_id=exclude_session, current_project=current_project)
 
         self._respond(200, {
             "results": [
@@ -121,6 +128,7 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     "score": r.score,
                 }
                 for r in results
+                if r.score >= min_score
             ]
         })
 
