@@ -34,10 +34,11 @@ uv run --directory ~/.claude/memory-engine claude-memory setup
 Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
                               ├── chunker → 重要度スコアリング → storage (SQLite)
                               ├── embedder (Ruri v3-310m, 512文字切り詰め)
-                              └── retriever (FTS5 + vector → RRF + 時間減衰 + 重要度 + プロジェクトブースト)
+                              ├── reranker (Cross-Encoder リランキング)
+                              └── retriever (FTS5 + vector → RRF + リランキング + 時間減衰 + 重要度 + プロジェクトブースト)
 ```
 
-- **サーバー**: 1プロセス常駐でモデルをメモリに保持（~300MB RSS）
+- **サーバー**: 1プロセス常駐でモデルをメモリに保持（~430MB RSS: Ruri 300MB + Reranker 130MB）
 - **hook**: HTTP通信のみ。サーバー停止時はFTS5のみでフォールバック（モデルロードしない）
 - **DB接続**: サーバー内で1接続を再利用（シングルスレッド）
 
@@ -48,9 +49,10 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | `server.py` | HTTPサーバー。/ingest, /search, /backfill, /health |
 | `chunker.py` | transcript.jsonl → Q&Aペア + 重要度スコアリング。thinking/tool_use/tool_resultはスキップ |
 | `storage.py` | SQLite CRUD + FTS5 + sqlite-vec |
-| `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） + 重要度 |
+| `retriever.py` | ハイブリッド検索。RRFスコア統合 + Cross-Encoderリランキング + 時間減衰 + 重要度 |
+| `reranker.py` | Cross-Encoder（japanese-reranker-cross-encoder-small-v1）によるリランキング |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
-| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE の一元管理 |
+| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE, RERANK_* の一元管理 |
 | `ingest.py` | 共通 ingest ロジック。server_ingest / local_ingest |
 | `hook_stop.py` | Stop hook。ingest.py を呼び出す |
 | `hook_prompt.py` | Prompt hook。差分ingest + 検索。フォールバック時はDB接続を共有 |

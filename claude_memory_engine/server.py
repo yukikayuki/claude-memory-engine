@@ -5,7 +5,7 @@ import sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 from claude_memory_engine.chunker import parse_transcript
-from claude_memory_engine.config import PORT, SCORE_THRESHOLD
+from claude_memory_engine.config import PORT, RERANK_ENABLED, SCORE_THRESHOLD
 from claude_memory_engine.embedder import embed_documents, embed_query
 from claude_memory_engine.retriever import search
 from claude_memory_engine.storage import (
@@ -167,7 +167,13 @@ def main():
 
     print("loading embedding model...", file=sys.stderr)
     embed_query("warmup")
-    print("model loaded.", file=sys.stderr)
+    print("embedding model loaded.", file=sys.stderr)
+
+    if RERANK_ENABLED:
+        print("loading reranker model...", file=sys.stderr)
+        from claude_memory_engine.reranker import rerank
+        rerank("warmup", ["warmup"], top_n=1)
+        print("reranker model loaded.", file=sys.stderr)
 
     _get_conn()
     print("database ready.", file=sys.stderr)

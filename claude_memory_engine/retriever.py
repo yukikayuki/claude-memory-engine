@@ -4,7 +4,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
-from claude_memory_engine.config import PINNED_IMPORTANCE, PROJECT_BOOST
+from claude_memory_engine.config import PINNED_IMPORTANCE, PROJECT_BOOST, RERANK_ENABLED, RERANK_TOP_N
 from claude_memory_engine.storage import fts_search, vector_search
 
 
@@ -40,6 +40,19 @@ def _has_embeddings(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def _build_result(rid: int, row: dict, score: float) -> SearchResult:
+    return SearchResult(
+        id=rid,
+        session_id=row["session_id"],
+        project=row["project"] or "",
+        user_text=row["user_text"],
+        assistant_text=row["assistant_text"],
+        timestamp=row["timestamp"],
+        created_at=row["created_at"],
+        score=score,
+    )
+
+
 def search(
     conn: sqlite3.Connection,
     query: str,
@@ -48,6 +61,7 @@ def search(
     use_vector: bool = True,
     exclude_session_id: str | None = None,
     current_project: str | None = None,
+    use_rerank: bool = RERANK_ENABLED,
 ) -> list[SearchResult]:
     """
     検索を実行する。
@@ -55,6 +69,7 @@ def search(
     use_vector=True かつ DB にベクトルデータがある場合、ベクトル検索を併用する。
     exclude_session_id を指定すると、そのセッションの結果を除外する。
     current_project を指定すると、同一プロジェクトの結果をブーストする。
+    use_rerank=False でリランキングを無効化（フォールバック時に使用）。
     """
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
@@ -90,18 +105,20 @@ def search(
 
     final.sort(key=lambda x: x[1], reverse=True)
 
-    results = []
-    for rid, score in final[:limit]:
-        row = items[rid]
-        results.append(SearchResult(
-            id=rid,
-            session_id=row["session_id"],
-            project=row["project"] or "",
-            user_text=row["user_text"],
-            assistant_text=row["assistant_text"],
-            timestamp=row["timestamp"],
-            created_at=row["created_at"],
-            score=score,
-        ))
+    # リランキング: 上位候補を Cross-Encoder で再スコアリング
+    if use_rerank and len(final) > 1:
+        try:
+            rerank_candidates = final[:RERANK_TOP_N]
+            documents = [f"{items[rid]['user_text']} {items[rid]['assistant_text']}" for rid, _ in rerank_candidates]
 
-    return results
+            from claude_memory_engine.reranker import rerank
+            reranked = rerank(query, documents, top_n=limit)
+            results = []
+            for idx, score in reranked:
+                rid = rerank_candidates[idx][0]
+                results.append(_build_result(rid, items[rid], float(score)))
+            return results
+        except Exception:
+            pass  # リランカー失敗時は RRF 結果にフォールバック
+
+    return [_build_result(rid, items[rid], score) for rid, score in final[:limit]]

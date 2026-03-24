@@ -91,7 +91,7 @@ def _local_search(query: str, conn=None, exclude_session_id: str | None = None, 
         conn = get_connection()
     try:
         init_db(conn)
-        results = search(conn, query, limit=5, use_vector=False, exclude_session_id=exclude_session_id, current_project=current_project)
+        results = search(conn, query, limit=5, use_vector=False, exclude_session_id=exclude_session_id, current_project=current_project, use_rerank=False)
         return [
             {
                 "user_text": r.user_text,

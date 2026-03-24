@@ -15,3 +15,8 @@ PROJECT_BOOST = 1.5
 
 # ピン留めされた記憶のスコア。この値以上の importance は時間減衰をスキップする。
 PINNED_IMPORTANCE = 10.0
+
+# リランキング: Cross-Encoder で上位候補を再スコアリングする。
+RERANK_ENABLED = True
+RERANK_MODEL = "hotchpotch/japanese-reranker-cross-encoder-small-v1"
+RERANK_TOP_N = 10  # RRF 後の上位 N 件をリランキング対象にする
