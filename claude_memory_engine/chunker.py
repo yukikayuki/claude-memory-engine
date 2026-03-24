@@ -14,6 +14,7 @@ class Chunk:
     session_id: str
     project: str
     importance: float = 1.0
+    context: str = ""  # 前の Q&A の要約。embedding 生成時に使用
 
 
 # ピン留め: ユーザーが明示的に記憶を要求 → 時間減衰に抗する高スコア
@@ -102,6 +103,31 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
     pending_timestamp: str = ""
     pending_session_id: str = ""
     pending_project: str = ""
+    prev_user_text: str = ""
+    prev_assistant_text: str = ""
+
+    # start_line > 0 の場合、それ以前の最後の Q&A をスキャンして context を引き継ぐ
+    if start_line > 0:
+        scan_pending: str | None = None
+        for prev_line in lines[:start_line]:
+            prev_line = prev_line.strip()
+            if not prev_line:
+                continue
+            try:
+                prev_event = json.loads(prev_line)
+            except json.JSONDecodeError:
+                continue
+            prev_type = prev_event.get("type")
+            if prev_type == "user":
+                t = _extract_text(prev_event.get("message", {}).get("content"))
+                if t:
+                    scan_pending = t
+            elif prev_type == "assistant" and scan_pending:
+                t = _extract_text(prev_event.get("message", {}).get("content"))
+                if t:
+                    prev_user_text = scan_pending
+                    prev_assistant_text = t
+                    scan_pending = None
 
     for line in lines[start_line:]:
         line = line.strip()
@@ -128,6 +154,8 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
             message = event.get("message", {})
             text = _extract_text(message.get("content"))
             if text:
+                # 前の Q&A を文脈として付与（embedding 精度向上用）
+                context = f"Q: {prev_user_text[:100]} A: {prev_assistant_text[:100]}" if prev_user_text else ""
                 chunks.append(Chunk(
                     user_text=pending_user_text,
                     assistant_text=text,
@@ -135,7 +163,10 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
                     session_id=pending_session_id,
                     project=pending_project,
                     importance=_score_importance(pending_user_text, text),
+                    context=context,
                 ))
+                prev_user_text = pending_user_text
+                prev_assistant_text = text
                 pending_user_text = None
 
     return chunks, total_lines

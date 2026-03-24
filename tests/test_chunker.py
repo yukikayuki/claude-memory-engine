@@ -155,6 +155,46 @@ def test_start_line_offset():
     assert total == 4
 
 
+def test_start_line_offset_inherits_context():
+    """start_line > 0 でも前方スキャンで直前の Q&A が context に入る。"""
+    path = _write_jsonl([
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "最初の質問"},
+            "sessionId": "sess-ctx-offset",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "最初の回答"}],
+            },
+        },
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "2番目の質問"},
+            "sessionId": "sess-ctx-offset",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T11:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "2番目の回答"}],
+            },
+        },
+    ])
+    chunks, _ = parse_transcript(path, start_line=2)
+    assert len(chunks) == 1
+    assert chunks[0].user_text == "2番目の質問"
+    # 前方スキャンで1番目の Q&A が context に入っている
+    assert "最初の質問" in chunks[0].context
+    assert "最初の回答" in chunks[0].context
+
+
 def test_skip_progress_and_snapshot():
     path = _write_jsonl([
         {"type": "file-history-snapshot", "snapshot": {}},
@@ -223,6 +263,70 @@ def test_importance_pinned():
     assert _score_importance("これを覚えて", "了解しました") == PINNED_IMPORTANCE
     assert _score_importance("忘れないでください", "メモしました") == PINNED_IMPORTANCE
     assert _score_importance("remember this", "OK") == PINNED_IMPORTANCE
+
+
+def test_context_from_previous_qa():
+    """2番目以降のチャンクに前の Q&A が context として付与される。"""
+    path = _write_jsonl([
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "Rustについて教えて"},
+            "sessionId": "sess-ctx",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Rustはメモリ安全な言語です"}],
+            },
+        },
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "その方法で進めて"},
+            "sessionId": "sess-ctx",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:01:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "了解しました"}],
+            },
+        },
+    ])
+    chunks, _ = parse_transcript(path)
+    assert len(chunks) == 2
+    # 1番目のチャンクは context なし
+    assert chunks[0].context == ""
+    # 2番目のチャンクに前の Q&A が context として入る
+    assert "Rustについて教えて" in chunks[1].context
+    assert "メモリ安全な言語" in chunks[1].context
+
+
+def test_context_empty_for_first_chunk():
+    """最初のチャンクの context は空。"""
+    path = _write_jsonl([
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "質問です"},
+            "sessionId": "sess-first",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "回答です"}],
+            },
+        },
+    ])
+    chunks, _ = parse_transcript(path)
+    assert len(chunks) == 1
+    assert chunks[0].context == ""
 
 
 def test_pinned_survives_time_decay():

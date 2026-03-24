@@ -88,7 +88,10 @@ class MemoryHandler(BaseHTTPRequestHandler):
             self._respond(200, {"inserted": 0, "chunks": 0})
             return
 
-        texts = [f"{c.user_text} {c.assistant_text}" for c in chunks]
+        # ingest は {context} {user_text} {assistant_text} で embedding 生成。
+        # /backfill は {user_text} {assistant_text} のみ（context 未保存のため）。
+        # DB 内で embedding フォーマットが混在する点に注意。
+        texts = [f"{c.context} {c.user_text} {c.assistant_text}".strip() for c in chunks]
         embeddings = embed_documents(texts)
 
         inserted = save_chunks(conn, chunks, embeddings)
