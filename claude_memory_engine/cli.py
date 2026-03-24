@@ -169,9 +169,44 @@ def cmd_uninstall():
     print("✓ アンインストール完了（DBは保持されています）")
 
 
+def cmd_bulk_ingest():
+    """既存セッションを一括で DB に取り込む。"""
+    from claude_memory_engine.ingest import local_ingest, server_ingest
+
+    projects_dir = Path.home() / ".claude" / "projects"
+    if not projects_dir.exists():
+        print("セッションディレクトリが見つかりません", file=sys.stderr)
+        return
+
+    files = sorted(projects_dir.glob("*/*.jsonl"))
+    # サブエージェントの transcript は除外
+    files = [f for f in files if "/subagents/" not in str(f)]
+    if not files:
+        print("取り込み対象のセッションが見つかりません")
+        return
+
+    print(f"{len(files)} 件のセッションを検出")
+    ingested = 0
+    skipped = 0
+
+    for f in files:
+        session_id = f.stem
+        transcript_path = str(f)
+        if server_ingest(transcript_path, session_id, timeout=120):
+            ingested += 1
+        else:
+            local_ingest(transcript_path, session_id)
+            ingested += 1
+        # 進捗表示
+        print(f"\r  {ingested}/{len(files)} 完了", end="", flush=True)
+
+    print(f"\n✓ {ingested} セッションを取り込みました")
+
+
 COMMANDS = {
     "setup": ("hooks・launchd・スキルを設定", cmd_setup),
     "status": ("サーバー・DB の状態を表示", cmd_status),
+    "bulk-ingest": ("既存セッションを一括で DB に取り込む", cmd_bulk_ingest),
     "uninstall": ("hooks・launchd を解除", cmd_uninstall),
 }
 

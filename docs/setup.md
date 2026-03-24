@@ -64,29 +64,15 @@ sleep 35 && curl -s http://127.0.0.1:7432/health
 
 ## 既存セッションの一括取り込み
 
-### サーバー経由（推奨）
-
-サーバーが起動している状態で実行する。embedding 付きで保存される。
+`~/.claude/projects/` 配下の全セッション `.jsonl` を走査し、DB に取り込む。サーバー起動中は embedding 付き、停止時は FTS5 のみ。
 
 ```bash
-#!/bin/bash
-# bulk_ingest.sh
-
-DIR="$HOME/.claude/projects"
-
-for project_dir in "$DIR"/*/; do
-    for f in "$project_dir"*.jsonl; do
-        [ -f "$f" ] || continue
-        session_id=$(basename "$f" .jsonl)
-        echo "{\"transcript_path\": \"$f\", \"session_id\": \"$session_id\"}" \
-            | uv run --directory ~/.claude/memory-engine claude-memory-stop
-    done
-done
+uv run --directory ~/.claude/memory-engine claude-memory bulk-ingest
 ```
 
 ### embedding の一括付与（バックフィル）
 
-FTS5 のみで保存された既存データに embedding を付与する:
+FTS5 のみで保存された既存データに embedding を付与する（サーバー起動中に実行）:
 
 ```bash
 uv run --directory ~/.claude/memory-engine claude-memory-backfill
