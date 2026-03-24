@@ -14,6 +14,7 @@ class Chunk:
     session_id: str
     project: str
     importance: float = 1.0
+    context: str = ""  # 前の Q&A の要約。embedding 生成時に使用
 
 
 # ピン留め: ユーザーが明示的に記憶を要求 → 時間減衰に抗する高スコア
@@ -102,6 +103,8 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
     pending_timestamp: str = ""
     pending_session_id: str = ""
     pending_project: str = ""
+    prev_user_text: str = ""
+    prev_assistant_text: str = ""
 
     for line in lines[start_line:]:
         line = line.strip()
@@ -128,6 +131,8 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
             message = event.get("message", {})
             text = _extract_text(message.get("content"))
             if text:
+                # 前の Q&A を文脈として付与（embedding 精度向上用）
+                context = f"Q: {prev_user_text[:100]} A: {prev_assistant_text[:100]}" if prev_user_text else ""
                 chunks.append(Chunk(
                     user_text=pending_user_text,
                     assistant_text=text,
@@ -135,7 +140,10 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
                     session_id=pending_session_id,
                     project=pending_project,
                     importance=_score_importance(pending_user_text, text),
+                    context=context,
                 ))
+                prev_user_text = pending_user_text
+                prev_assistant_text = text
                 pending_user_text = None
 
     return chunks, total_lines

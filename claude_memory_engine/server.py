@@ -88,7 +88,7 @@ class MemoryHandler(BaseHTTPRequestHandler):
             self._respond(200, {"inserted": 0, "chunks": 0})
             return
 
-        texts = [f"{c.user_text} {c.assistant_text}" for c in chunks]
+        texts = [f"{c.context} {c.user_text} {c.assistant_text}".strip() for c in chunks]
         embeddings = embed_documents(texts)
 
         inserted = save_chunks(conn, chunks, embeddings)

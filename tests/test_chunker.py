@@ -225,6 +225,70 @@ def test_importance_pinned():
     assert _score_importance("remember this", "OK") == PINNED_IMPORTANCE
 
 
+def test_context_from_previous_qa():
+    """2番目以降のチャンクに前の Q&A が context として付与される。"""
+    path = _write_jsonl([
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "Rustについて教えて"},
+            "sessionId": "sess-ctx",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Rustはメモリ安全な言語です"}],
+            },
+        },
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "その方法で進めて"},
+            "sessionId": "sess-ctx",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:01:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "了解しました"}],
+            },
+        },
+    ])
+    chunks, _ = parse_transcript(path)
+    assert len(chunks) == 2
+    # 1番目のチャンクは context なし
+    assert chunks[0].context == ""
+    # 2番目のチャンクに前の Q&A が context として入る
+    assert "Rustについて教えて" in chunks[1].context
+    assert "メモリ安全な言語" in chunks[1].context
+
+
+def test_context_empty_for_first_chunk():
+    """最初のチャンクの context は空。"""
+    path = _write_jsonl([
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "質問です"},
+            "sessionId": "sess-first",
+            "cwd": "/project",
+            "timestamp": "2026-03-20T10:00:00Z",
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "回答です"}],
+            },
+        },
+    ])
+    chunks, _ = parse_transcript(path)
+    assert len(chunks) == 1
+    assert chunks[0].context == ""
+
+
 def test_pinned_survives_time_decay():
     """ピン留めされた記憶は時間減衰がスキップされ、常にSCORE_THRESHOLDを超える。"""
     from claude_memory_engine.config import SCORE_THRESHOLD
