@@ -45,11 +45,13 @@ def search(
     limit: int = 5,
     half_life_days: int = 30,
     use_vector: bool = True,
+    exclude_session_id: str | None = None,
 ) -> list[SearchResult]:
     """
     検索を実行する。
 
     use_vector=True かつ DB にベクトルデータがある場合、ベクトル検索を併用する。
+    exclude_session_id を指定すると、そのセッションの結果を除外する。
     """
     scores: dict[int, float] = {}
     items: dict[int, dict] = {}
@@ -57,6 +59,8 @@ def search(
     # FTS5 キーワード検索
     fts_results = fts_search(conn, query, limit=20)
     for rank, row in enumerate(fts_results):
+        if exclude_session_id and row["session_id"] == exclude_session_id:
+            continue
         rid = row["id"]
         scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
         items[rid] = row
@@ -67,15 +71,18 @@ def search(
         query_vec = embed_query(query)
         vec_results = vector_search(conn, query_vec, limit=20)
         for rank, row in enumerate(vec_results):
+            if exclude_session_id and row["session_id"] == exclude_session_id:
+                continue
             rid = row["id"]
             scores[rid] = scores.get(rid, 0.0) + _rrf_score(rank)
             items[rid] = row
 
-    # 時間減衰を適用
+    # 時間減衰 × 重要度を適用
     final: list[tuple[int, float]] = []
     for rid, rrf in scores.items():
         decay = _time_decay(items[rid]["created_at"], half_life_days)
-        final.append((rid, rrf * decay))
+        importance = items[rid].get("importance", 1.0)
+        final.append((rid, rrf * decay * importance))
 
     final.sort(key=lambda x: x[1], reverse=True)
 

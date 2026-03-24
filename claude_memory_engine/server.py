@@ -110,7 +110,8 @@ class MemoryHandler(BaseHTTPRequestHandler):
 
         conn = _get_conn()
         min_score = data.get("min_score", SCORE_THRESHOLD)
-        results = search(conn, query, limit=limit)
+        exclude_session = data.get("exclude_session_id")
+        results = search(conn, query, limit=limit, exclude_session_id=exclude_session)
 
         self._respond(200, {
             "results": [
