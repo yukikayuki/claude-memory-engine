@@ -50,7 +50,7 @@ def test_score_threshold_filters_low_scores():
 import pytest
 
 from claude_memory_engine.chunker import Chunk
-from claude_memory_engine.storage import get_connection, init_db, save_chunks
+from claude_memory_engine.storage import init_db, save_chunks
 
 
 @pytest.fixture
@@ -78,6 +78,15 @@ def conn_with_data():
               timestamp="2026-01-01T10:00:00Z", session_id="sess-old", project="/proj/alpha", importance=10.0),
     ]
     save_chunks(conn, chunks)
+
+    # save_chunks() は created_at に常に now を入れるため、
+    # 時間減衰テスト用に created_at を過去に更新する
+    old_ts = now - 180 * 86400  # 180日前（非ピン留め）
+    very_old_ts = now - 365 * 86400  # 1年前（ピン留め）
+    conn.execute("UPDATE memories SET created_at = ? WHERE session_id = ?", (old_ts, "sess-other"))
+    conn.execute("UPDATE memories SET created_at = ? WHERE session_id = ?", (very_old_ts, "sess-old"))
+    conn.commit()
+
     return conn
 
 

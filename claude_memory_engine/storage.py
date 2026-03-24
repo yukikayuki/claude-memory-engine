@@ -96,11 +96,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(_FTS_SCHEMA)
     conn.executescript(_TRIGGERS)
     # マイグレーション: 既存DBに importance カラムがなければ追加
-    try:
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(memories)").fetchall()]
+    if "importance" not in columns:
         conn.execute("ALTER TABLE memories ADD COLUMN importance REAL NOT NULL DEFAULT 1.0")
-    except sqlite3.OperationalError as e:
-        if "duplicate column name" not in str(e):
-            raise
     conn.commit()
 
 

@@ -38,7 +38,7 @@ uv sync --directory ~/.claude/memory-engine
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-24テストが全て PASSED になれば OK。
+27テストが全て PASSED になれば OK。
 
 ### 4. セットアップ（自動）
 

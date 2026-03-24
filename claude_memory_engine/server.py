@@ -109,7 +109,11 @@ class MemoryHandler(BaseHTTPRequestHandler):
             return
 
         conn = _get_conn()
-        min_score = data.get("min_score", SCORE_THRESHOLD)
+        try:
+            min_score = float(data.get("min_score", SCORE_THRESHOLD))
+        except (TypeError, ValueError):
+            self._respond(400, {"error": "min_score must be a number"})
+            return
         exclude_session = data.get("exclude_session_id")
         current_project = data.get("current_project")
         results = search(conn, query, limit=limit, exclude_session_id=exclude_session, current_project=current_project)
