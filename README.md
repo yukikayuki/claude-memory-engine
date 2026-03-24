@@ -5,16 +5,19 @@ Claude Code の長期記憶エンジン。セッション間で失われる会�
 ## 特徴
 
 - **自動保存**: 会話終了時に Q&A ペアを自動でDBに保存
+- **マルチターン対応**: セッション途中でも差分 ingest し、直前の Q&A を即座に検索可能
 - **自動注入**: プロンプト送信時に関連する過去の記憶をコンテキストに注入
 - **ハイブリッド検索**: FTS5 キーワード検索 + Ruri v3-310m ベクトル検索
+- **重要度スコアリング**: Q&A の内容に応じた重要度判定（設計判断 > 一般質問 > 相槌）
+- **ピン留め**: 「覚えて」「remember this」等で記憶を永続化（時間減衰をスキップ）
+- **プロジェクト優先**: 同一プロジェクトの記憶を 1.5 倍ブースト
 - **サーバー常駐**: embedding モデルを1プロセスに常駐（~300MB RSS）
 - **フォールバック**: サーバー停止時は FTS5 のみで動作
 
 ## 前提条件
 
 - macOS
-- [uv](https://docs.astral.sh/uv/)
-- Python 3.13（Homebrew推奨 — `enable_load_extension` が必要）
+- [uv](https://docs.astral.sh/uv/)（Python 3.13 は uv が自動管理）
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 
 ## インストール
@@ -67,10 +70,10 @@ uv run --directory ~/.claude/memory-engine claude-memory uninstall
 
 ```
 Claude Code hooks → HTTP → memory-engine server (常駐)
-                              ├── chunker: transcript.jsonl → Q&A ペア
+                              ├── chunker: transcript.jsonl → Q&A ペア + 重要度スコアリング
                               ├── embedder: Ruri v3-310m (512文字切り詰め)
                               ├── storage: SQLite + FTS5 + sqlite-vec
-                              └── retriever: RRF + 時間減衰
+                              └── retriever: RRF + 時間減衰 + 重要度 + プロジェクトブースト
 ```
 
 詳細は [docs/architecture.md](docs/architecture.md) を参照。

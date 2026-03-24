@@ -32,9 +32,9 @@ uv run --directory ~/.claude/memory-engine claude-memory setup
 
 ```
 Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
-                              ├── chunker → storage (SQLite)
+                              ├── chunker → 重要度スコアリング → storage (SQLite)
                               ├── embedder (Ruri v3-310m, 512文字切り詰め)
-                              └── retriever (FTS5 + vector → RRF + 時間減衰)
+                              └── retriever (FTS5 + vector → RRF + 時間減衰 + 重要度 + プロジェクトブースト)
 ```
 
 - **サーバー**: 1プロセス常駐でモデルをメモリに保持（~300MB RSS）
@@ -50,7 +50,7 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 | `storage.py` | SQLite CRUD + FTS5 + sqlite-vec |
 | `retriever.py` | ハイブリッド検索。RRFスコア統合 + 時間減衰（半減期30日） + 重要度 |
 | `embedder.py` | Ruri v3-310m。テキスト512文字切り詰め、batch_size=8 |
-| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD の一元管理 |
+| `config.py` | PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE の一元管理 |
 | `ingest.py` | 共通 ingest ロジック。server_ingest / local_ingest |
 | `hook_stop.py` | Stop hook。ingest.py を呼び出す |
 | `hook_prompt.py` | Prompt hook。差分ingest + 検索。フォールバック時はDB接続を共有 |

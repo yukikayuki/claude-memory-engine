@@ -116,14 +116,19 @@ Claude 応答完了
 ```
 ユーザーがプロンプトを送信
   → UserPromptSubmit hook 発火
-  → stdin から {prompt} を受け取る（5文字未満はスキップ）
+  → stdin から {session_id, prompt, cwd} を受け取る（5文字未満はスキップ）
+  → 差分 ingest: セッション途中の新しい Q&A を先に保存（マルチターン対応）
   → HTTP POST /search をサーバーに送信
     → FTS5 trigram キーワード検索 (上位20件)
     → ベクトル類似度検索 (上位20件)
+    → 現在セッションの結果を除外
     → RRF (Reciprocal Rank Fusion) でスコア統合
-    → 時間減衰 (半減期30日) を適用
+    → 時間減衰 (半減期30日) を適用（ピン留め記憶はスキップ）
+    → 重要度スコアを乗算
+    → 同一プロジェクトの記憶をブースト (×1.5)
+    → スコア閾値 (0.005) 未満の結果を除外
     → 上位5件を返却
-  → サーバー停止時: ローカルで FTS5 のみ検索
+  → サーバー停止時: ローカルで FTS5 のみ検索（DB接続を ingest と共有）
   → 結果を Markdown に整形 → stdout に出力 → Claude のコンテキストに注入
 ```
 
@@ -145,14 +150,15 @@ Claude 応答完了
 | ファイル | 責務 |
 |---------|------|
 | `server.py` | HTTP サーバー。モデル常駐、保存・検索・バックフィルのエンドポイント提供 |
-| `chunker.py` | transcript.jsonl → Q&A ペア分割。user/assistant のテキストブロックのみ抽出し、thinking・tool_use・tool_result・progress はスキップ |
+| `chunker.py` | transcript.jsonl → Q&A ペア分割 + 重要度スコアリング。user/assistant のテキストブロックのみ抽出し、thinking・tool_use・tool_result・progress はスキップ |
 | `storage.py` | SQLite の初期化・CRUD。FTS5 全文検索インデックス管理。sqlite-vec によるベクトル検索。差分管理テーブル操作 |
-| `retriever.py` | FTS5 + ベクトルのハイブリッド検索。RRF スコア統合と時間減衰の適用 |
+| `retriever.py` | FTS5 + ベクトルのハイブリッド検索。RRF スコア統合、時間減衰、重要度、プロジェクトブースト、セッション除外の適用 |
 | `embedder.py` | Ruri v3-310m による埋め込みベクトル生成。テキストは 512 文字に切り詰め。サーバープロセスでのみ使用 |
-| `hook_stop.py` | Stop hook: サーバーに HTTP 送信、失敗時は FTS5 のみローカル保存 |
-| `hook_prompt.py` | Prompt hook: サーバーに HTTP 送信、失敗時は FTS5 のみローカル検索 |
+| `ingest.py` | 共通 ingest ロジック（server_ingest / local_ingest）。hook_stop と hook_prompt で共用 |
+| `hook_stop.py` | Stop hook: ingest.py を呼び出す |
+| `hook_prompt.py` | Prompt hook: 差分 ingest + 検索。サーバー停止時は DB 接続を ingest と検索で共有 |
 | `search_cli.py` | 手動検索の CLI。stdin から JSON を受け取り、整形結果を stdout に出力 |
-| `config.py` | 共通設定（PORT, SERVER_URL） |
+| `config.py` | 共通設定（PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE） |
 | `cli.py` | セットアップ・状態確認・アンインストール CLI |
 | `backfill.py` | 既存データへの embedding 一括付与（サーバー経由） |
 
@@ -170,6 +176,7 @@ Claude 応答完了
 | chunk_hash | TEXT UNIQUE | `SHA256(session_id:user_text)` による重複防止キー |
 | timestamp | TEXT | メッセージの ISO8601 タイムスタンプ |
 | created_at | REAL | 保存時の Unix timestamp（時間減衰計算用） |
+| importance | REAL | 重要度スコア（0.3〜2.0、ピン留め時は 10.0） |
 | embedding | BLOB | float32 ベクトル 768次元（サーバー経由で付与、フォールバック保存時は NULL） |
 
 ### memories_fts テーブル（FTS5 仮想テーブル）
@@ -225,7 +232,38 @@ decay = 0.5 ^ (経過日数 / 30)
 | 60日 | 0.25 |
 | 90日 | 0.125 |
 
-**最終スコア** = `rrf_score × time_decay`
+### 重要度スコアリング
+
+Q&A ペアの内容に基づいて重要度（importance）を自動付与する:
+
+| 条件 | importance |
+|------|-----------|
+| 「覚えて」「忘れないで」「remember this」等 | 10.0（ピン留め） |
+| 「理由」「設計」「方針」等のキーワード | +0.5 |
+| ユーザー入力が 200 文字超 | +0.3 |
+| アシスタント応答にコードブロック | +0.2 |
+| 通常の Q&A | 1.0 |
+| 短い相槌（「はい」「ok」「thanks」等） | 0.3 |
+
+ピン留めされた記憶は時間減衰をスキップし、永続的に検索結果に残る。
+
+### プロジェクトブースト
+
+検索時に `cwd`（現在のプロジェクトパス）と一致する記憶に `PROJECT_BOOST`（1.5 倍）を掛ける。他プロジェクトの記憶も検索対象のまま残る。
+
+### スコア閾値
+
+`SCORE_THRESHOLD`（0.005）未満の結果はプロンプトに注入しない。低関連度のノイズを除去する。
+
+### セッション除外
+
+現在セッションの Q&A は検索結果から除外する。ユーザーが既に文脈を持つ情報を重複注入しない。
+
+### 最終スコア
+
+**最終スコア** = `rrf_score × time_decay × importance × project_boost`
+
+（ピン留め記憶の場合、time_decay = 1.0）
 
 ## Claude Code 統合
 
@@ -269,8 +307,8 @@ transcript.jsonl の各行を以下のルールで Q&A ペアに変換する:
 
 | 項目 | 技術 |
 |------|------|
-| 言語 | Python 3.13 |
-| パッケージ管理 | uv |
+| 言語 | Python 3.13（uv が自動管理） |
+| パッケージ管理 | uv（Python・パッケージ管理） |
 | データベース | SQLite（WAL モード） |
 | 全文検索 | FTS5（trigram トークナイザー） |
 | ベクトル検索 | sqlite-vec + Ruri v3-310m |

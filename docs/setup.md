@@ -7,21 +7,13 @@
 
 - macOS（Darwin）
 - [uv](https://docs.astral.sh/uv/) がインストール済み
-- Python 3.13（Homebrew 経由）が `enable_load_extension` をサポートしていること
-  - システム Python 3.11.6 は非対応
+- Python 3.13（uv が自動管理。`enable_load_extension` 対応済み）
 
 ### 前提条件の確認
 
 ```bash
 # uv がインストールされているか
 uv --version
-
-# Python 3.13 が利用可能か
-uv python list --only-installed | grep 3.13
-
-# sqlite3 拡張ロードのサポート確認
-uv run --python 3.13 python -c "import sqlite3; c=sqlite3.connect(':memory:'); print(hasattr(c, 'enable_load_extension'))"
-# → True なら OK
 ```
 
 ## インストール
@@ -46,7 +38,7 @@ uv sync --directory ~/.claude/memory-engine
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-16テストが全て PASSED になれば OK。
+24テストが全て PASSED になれば OK。
 
 ### 4. セットアップ（自動）
 
@@ -235,7 +227,7 @@ echo '{"transcript_path": "/path/to/transcript.jsonl", "session_id": "test"}' \
 AttributeError: 'sqlite3.Connection' object has no attribute 'enable_load_extension'
 ```
 
-→ Python 3.13 (Homebrew) を使用する。`.python-version` が `3.13` になっていることを確認:
+→ uv が管理する Python 3.13 を使用する。`.python-version` が `3.13` になっていることを確認:
 
 ```bash
 cat ~/.claude/memory-engine/.python-version
@@ -273,20 +265,20 @@ launchctl load ~/Library/LaunchAgents/com.claude.memory-engine.plist
 ```
 ~/.claude/memory-engine/
 ├── .python-version              # Python 3.13 指定
-├── .mise.toml                   # mise 環境設定
 ├── pyproject.toml               # 依存定義 + エントリーポイント
 ├── uv.lock                      # ロックファイル（自動生成）
 ├── README.md                    # プロジェクト概要
 ├── claude_memory_engine/
 │   ├── __init__.py
 │   ├── server.py                # HTTP サーバー（モデル常駐）
-│   ├── chunker.py               # transcript → Q&A チャンク分割
+│   ├── chunker.py               # transcript → Q&A チャンク分割 + 重要度スコアリング
 │   ├── embedder.py              # ベクトル化（512文字切り詰め）
 │   ├── storage.py               # SQLite CRUD
-│   ├── retriever.py             # ハイブリッド検索
-│   ├── config.py                # 共通設定（PORT, SERVER_URL）
-│   ├── hook_stop.py             # 保存ロジック（HTTP + FTS5 フォールバック）
-│   ├── hook_prompt.py           # 注入ロジック（HTTP + FTS5 フォールバック）
+│   ├── retriever.py             # ハイブリッド検索（RRF + 時間減衰 + 重要度 + プロジェクトブースト）
+│   ├── config.py                # 共通設定（PORT, SERVER_URL, SCORE_THRESHOLD, PROJECT_BOOST, PINNED_IMPORTANCE）
+│   ├── ingest.py                # 共通 ingest ロジック（server_ingest / local_ingest）
+│   ├── hook_stop.py             # Stop hook（ingest.py を呼び出す）
+│   ├── hook_prompt.py           # Prompt hook（差分 ingest + 検索）
 │   ├── search_cli.py            # 手動検索 CLI
 │   ├── cli.py                   # セットアップ・管理 CLI
 │   └── backfill.py              # embedding 一括付与
