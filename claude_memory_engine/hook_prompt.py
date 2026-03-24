@@ -23,9 +23,20 @@ def _format_results(results: list[dict]) -> str:
     if not results:
         return ""
 
+    # プロジェクト名を集計
+    projects = set()
+    for r in results:
+        p = r.get("project", "")
+        if p:
+            projects.add(p.rstrip("/").split("/")[-1])
+    project_summary = "、".join(sorted(projects)) if projects else ""
+    summary = f"過去の記憶から {len(results)} 件を参照中"
+    if project_summary:
+        summary += f"（{project_summary}）"
+
     lines = [
         "<memory-context>",
-        "以下は過去のセッションから自動取得した関連情報です。参考にしてください。",
+        summary,
         "",
     ]
 
