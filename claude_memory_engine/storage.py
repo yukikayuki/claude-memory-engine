@@ -98,8 +98,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     # マイグレーション: 既存DBに importance カラムがなければ追加
     try:
         conn.execute("ALTER TABLE memories ADD COLUMN importance REAL NOT NULL DEFAULT 1.0")
-    except sqlite3.OperationalError:
-        pass  # カラムが既に存在する
+    except sqlite3.OperationalError as e:
+        if "duplicate column name" not in str(e):
+            raise
     conn.commit()
 
 

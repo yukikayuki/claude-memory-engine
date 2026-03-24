@@ -43,3 +43,76 @@ def test_score_threshold_filters_low_scores():
     one_year_ago = time.time() - 365 * 86400
     score_old = _rrf_score(19) * _time_decay(one_year_ago)
     assert score_old < SCORE_THRESHOLD
+
+
+# --- search() 統合テスト ---
+
+import pytest
+
+from claude_memory_engine.chunker import Chunk
+from claude_memory_engine.storage import get_connection, init_db, save_chunks
+
+
+@pytest.fixture
+def conn_with_data():
+    """テスト用の in-memory DB にデータを投入する。"""
+    import sqlite3
+    import sqlite_vec
+
+    conn = sqlite3.connect(":memory:")
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+
+    now = time.time()
+    chunks = [
+        Chunk(user_text="Pythonの設計について", assistant_text="Pythonは動的型付け言語です",
+              timestamp="2026-03-20T10:00:00Z", session_id="sess-current", project="/proj/alpha", importance=1.0),
+        Chunk(user_text="Pythonのテストについて", assistant_text="pytestが一般的です",
+              timestamp="2026-03-19T10:00:00Z", session_id="sess-other", project="/proj/alpha", importance=1.5),
+        Chunk(user_text="Pythonのデプロイについて", assistant_text="Dockerを使います",
+              timestamp="2026-03-18T10:00:00Z", session_id="sess-other", project="/proj/beta", importance=1.0),
+        Chunk(user_text="Pythonの覚えておくべきこと", assistant_text="PEP8を守ること",
+              timestamp="2026-01-01T10:00:00Z", session_id="sess-old", project="/proj/alpha", importance=10.0),
+    ]
+    save_chunks(conn, chunks)
+    return conn
+
+
+def test_search_exclude_session(conn_with_data):
+    """exclude_session_id で現在セッションが除外される。"""
+    from claude_memory_engine.retriever import search
+
+    results = search(conn_with_data, "Python", use_vector=False, exclude_session_id="sess-current")
+    session_ids = [r.session_id for r in results]
+    assert "sess-current" not in session_ids
+    assert len(results) > 0
+
+
+def test_search_project_boost(conn_with_data):
+    """同一プロジェクトの結果がブーストされて上位に来る。"""
+    from claude_memory_engine.retriever import search
+
+    results_boosted = search(conn_with_data, "Python", use_vector=False, current_project="/proj/alpha")
+    results_no_boost = search(conn_with_data, "Python", use_vector=False)
+
+    # ブーストありでは /proj/alpha の結果が上位に集まる
+    alpha_scores = [r.score for r in results_boosted if r.project == "/proj/alpha"]
+    beta_scores = [r.score for r in results_boosted if r.project == "/proj/beta"]
+    if alpha_scores and beta_scores:
+        assert max(alpha_scores) > max(beta_scores)
+
+
+def test_search_pinned_skips_decay(conn_with_data):
+    """ピン留め（importance >= PINNED_IMPORTANCE）は時間減衰をスキップする。"""
+    from claude_memory_engine.retriever import search
+
+    results = search(conn_with_data, "Python", use_vector=False)
+    pinned = [r for r in results if r.session_id == "sess-old"]
+    assert len(pinned) == 1
+    # ピン留め記憶は古い（2026-01-01）が、decay=1.0 なのでスコアが高い
+    normal = [r for r in results if r.session_id == "sess-other" and r.project == "/proj/beta"]
+    if pinned and normal:
+        assert pinned[0].score > normal[0].score
