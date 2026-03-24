@@ -71,4 +71,4 @@ Claude Code hooks → HTTP → memory-engine server (常駐, port 7432)
 uv run --directory ~/.claude/memory-engine pytest tests/ -v
 ```
 
-29テスト: chunker(15), retriever(9), storage(5)
+30テスト: chunker(16), retriever(9), storage(5)

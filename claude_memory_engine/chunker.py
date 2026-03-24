@@ -106,6 +106,29 @@ def parse_transcript(path: str | Path, start_line: int = 0) -> tuple[list[Chunk]
     prev_user_text: str = ""
     prev_assistant_text: str = ""
 
+    # start_line > 0 の場合、それ以前の最後の Q&A をスキャンして context を引き継ぐ
+    if start_line > 0:
+        scan_pending: str | None = None
+        for prev_line in lines[:start_line]:
+            prev_line = prev_line.strip()
+            if not prev_line:
+                continue
+            try:
+                prev_event = json.loads(prev_line)
+            except json.JSONDecodeError:
+                continue
+            prev_type = prev_event.get("type")
+            if prev_type == "user":
+                t = _extract_text(prev_event.get("message", {}).get("content"))
+                if t:
+                    scan_pending = t
+            elif prev_type == "assistant" and scan_pending:
+                t = _extract_text(prev_event.get("message", {}).get("content"))
+                if t:
+                    prev_user_text = scan_pending
+                    prev_assistant_text = t
+                    scan_pending = None
+
     for line in lines[start_line:]:
         line = line.strip()
         if not line:
