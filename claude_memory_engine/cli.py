@@ -81,7 +81,7 @@ def cmd_setup():
     skill_dir = Path.home() / ".claude" / "skills" / "memory-search"
     skill_dir.mkdir(parents=True, exist_ok=True)
     skill_md = skill_dir / "SKILL.md"
-    skill_md.write_text(textwrap.dedent("""\
+    skill_md.write_text(textwrap.dedent(f"""\
         ---
         description: 過去のセッション記録から関連する会話を検索する。以前に解決した問題や議論した内容を思い出したい時に使う。
         user-invocable: true
@@ -97,7 +97,7 @@ def cmd_setup():
         以下のコマンドを Bash で実行し、結果をユーザーに表示してください:
 
         ```bash
-        echo '{"query": "$ARGUMENTS"}' | claude-memory-search
+        echo '{{"query": "$ARGUMENTS"}}' | {uv_path} run --directory {install_dir} claude-memory-search
         ```
     """))
     print(f"✓ スキル を {skill_md} に作成しました")
