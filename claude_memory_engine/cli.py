@@ -97,7 +97,7 @@ def cmd_setup():
         以下のコマンドを Bash で実行し、結果をユーザーに表示してください:
 
         ```bash
-        echo '{"query": "$ARGUMENTS"}' | claude-memory-search
+        echo '{"query": "$ARGUMENTS"}' | uv run --directory ~/.claude/memory-engine claude-memory-search
         ```
     """))
     print(f"✓ スキル を {skill_md} に作成しました")
